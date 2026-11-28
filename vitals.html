@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vitals test (Group 2)</title>
+<!-- Plain test page for the LD6003 feed. The real display belongs in index.html (Group 3). -->
+<style>
+  body{font:16px "IBM Plex Sans","Microsoft YaHei UI",sans-serif;margin:2rem;background:#f6f7f8;color:#1b1f23}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;max-width:900px}
+  .card{background:#fff;border-radius:10px;padding:1rem 1.2rem;box-shadow:0 1px 3px #0002}
+  .label{font-size:.85rem;color:#5b6570;text-transform:uppercase;letter-spacing:.04em}
+  .value{font-size:2.6rem;font-weight:600;margin-top:.3rem}
+  .small{font-size:1.2rem}
+  #status{margin:1rem 0;font-weight:600}
+  .streaming{color:#137333}.stale,.waiting,.connecting{color:#b06000}.disconnected,.off,.unreachable{color:#c5221f}
+  pre{background:#fff;padding:1rem;border-radius:10px;max-width:900px;overflow:auto;font-size:.85rem}
+</style>
+</head>
+<body>
+<h1>Vital signs: HLK-LD6003</h1>
+<div id="status">…</div>
+<div class="grid">
+  <div class="card"><div class="label">Heart rate</div><div class="value"><span id="hr">—</span> <span class="small">bpm</span></div></div>
+  <div class="card"><div class="label">Breathing</div><div class="value"><span id="rr">—</span> <span class="small">/min</span></div></div>
+  <div class="card"><div class="label">Presence / activity</div><div class="value small" id="pa">—</div></div>
+  <div class="card"><div class="label">Distance</div><div class="value"><span id="dist">—</span> <span class="small">cm</span></div></div>
+  <div class="card"><div class="label">Signal</div><div class="value"><span id="sig">—</span> <span class="small">dB</span></div></div>
+  <div class="card"><div class="label">Alarm</div><div class="value small" id="alarm">—</div></div>
+</div>
+<h3>Raw <code>state.vitals</code> from /api/state</h3>
+<pre id="raw"></pre>
+<script>
+const $ = id => document.getElementById(id), show = v => (v === null || v === undefined) ? '—' : v;
+async function poll() {
+  let v;
+  try { const r = await fetch('/api/state', {cache: 'no-store'}); v = (await r.json()).vitals || {status: 'off', error: 'vitals not enabled in config.json'}; }
+  catch (e) { v = {status: 'unreachable', error: 'backend not running'}; }
+  $('status').className = v.status;
+  $('status').textContent = 'Status: ' + v.status + (v.port ? ' on ' + v.port : '') + (v.error ? ' (' + v.error + ')' : '') + (v.age_seconds !== undefined ? ' · last reading ' + v.age_seconds + ' s ago' : '');
+  $('hr').textContent = show(v.heart_rate_bpm); $('rr').textContent = show(v.breath_rate_bpm);
+  $('pa').textContent = show(v.presence) + ' / ' + show(v.activity);
+  $('dist').textContent = show(v.distance_cm); $('sig').textContent = show(v.signal_db); $('alarm').textContent = show(v.alarm);
+  $('raw').textContent = JSON.stringify(v, null, 2);
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>
