@@ -24,6 +24,7 @@ STOP = threading.Event()
 PUBLIC_INFO = {}
 FILTER_LOCK = threading.Lock()
 FILTERS = {'enabled': False, 'roi': [-3.0, 3.0, 0.0, 6.0], 'exclusions': []}
+VITALS_CFG = {}   # config.json "vitals" block (Group 2, HLK-LD6003); see vitals_ld6003.py
 
 
 def validate_box(v):
@@ -880,6 +881,9 @@ class Handler(BaseHTTPRequestHandler):
             state['frame_age_seconds'] = None if last is None else time.time() - last
             if last is not None and time.time() - last > 3:
                 state.update(status='stale', tracks=[], points=[])
+            if VITALS_CFG.get('enabled'):
+                import vitals_ld6003
+                state['vitals'] = vitals_ld6003.snapshot(float(VITALS_CFG.get('stale_seconds', 5)))
             return self.send_json(state)
         if self.path == '/api/events':
             # Alerts and info records are limited separately, so many info records can never
@@ -992,12 +996,17 @@ class Server(ThreadingHTTPServer):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', default=str(ROOT / 'config.json'))
+    parser.add_argument('--vitals-only', action='store_true',
+                        help='run only the vital-signs radar and the web page (no TI radar connected)')
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text(encoding='utf-8-sig'))
     if (ROOT / 'filters.json').exists():
         FILTERS.update(validate_filters(json.loads((ROOT / 'filters.json').read_text(encoding='utf-8-sig'))))
     config['fall'] = load_fall_config(config.get('fall', {}))
-    PUBLIC_INFO.update(fall=config['fall'],motion_filter_enabled=config.get('motion_filter', {}).get('enabled', True), device='IWR6843AOP', vital_signs_available=False, posture_classification_available=True, postures=list(POSTURES), room_limit=config.get('room_limit'))
+    VITALS_CFG.update(config.get('vitals') or {})
+    PUBLIC_INFO.update(fall=config['fall'],motion_filter_enabled=config.get('motion_filter', {}).get('enabled', True), device='IWR6843AOP', vital_signs_available=bool(VITALS_CFG.get('enabled')), posture_classification_available=True, postures=list(POSTURES), room_limit=config.get('room_limit'))
+    if VITALS_CFG.get('enabled'):
+        PUBLIC_INFO['vitals_device'] = VITALS_CFG.get('model', 'HLK-LD6003')
     if config['cli_port'] == config['data_port']:
         raise ValueError('CLI and DATA ports must be different')
     cfg = Path(config['cfg_path'])
@@ -1018,7 +1027,14 @@ def main():
     # Bind the web port first: if another copy is already running, stop here before touching the COM ports.
     server = Server(('127.0.0.1', config['http_port']), Handler)
     worker = threading.Thread(target=radar_worker, args=(config, parseStandardFrame), daemon=True)
-    worker.start()
+    if args.vitals_only:
+        logging.info('--vitals-only: TI radar not started')
+    else:
+        worker.start()
+    if VITALS_CFG.get('enabled'):
+        import vitals_ld6003
+        threading.Thread(target=vitals_ld6003.vitals_worker, args=(VITALS_CFG, STOP, ROOT / 'logs'),
+                         daemon=True).start()
     print('Open http://127.0.0.1:' + str(config['http_port']), flush=True)
     try:
         server.serve_forever()
@@ -1027,7 +1043,8 @@ def main():
     finally:
         STOP.set()
         server.server_close()
-        worker.join(timeout=6)
+        if worker.is_alive():
+            worker.join(timeout=6)
 
 
 if __name__ == '__main__':
