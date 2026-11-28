@@ -48,5 +48,12 @@
   ],
   "posture": {
     "lying_height_m": 0.85
+  },
+  "vitals": {
+    "enabled": true,
+    "model": "HLK-LD6003",
+    "port": "COM8",
+    "baud": 115200,
+    "stale_seconds": 5
   }
 }
