@@ -1,50 +1,143 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vitals test (Group 2)</title>
-<!-- Plain test page for the LD6003 feed. The real display belongs in index.html (Group 3). -->
-<style>
-  body{font:16px "IBM Plex Sans","Microsoft YaHei UI",sans-serif;margin:2rem;background:#f6f7f8;color:#1b1f23}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;max-width:900px}
-  .card{background:#fff;border-radius:10px;padding:1rem 1.2rem;box-shadow:0 1px 3px #0002}
-  .label{font-size:.85rem;color:#5b6570;text-transform:uppercase;letter-spacing:.04em}
-  .value{font-size:2.6rem;font-weight:600;margin-top:.3rem}
-  .small{font-size:1.2rem}
-  #status{margin:1rem 0;font-weight:600}
-  .streaming{color:#137333}.stale,.waiting,.connecting{color:#b06000}.disconnected,.off,.unreachable{color:#c5221f}
-  pre{background:#fff;padding:1rem;border-radius:10px;max-width:900px;overflow:auto;font-size:.85rem}
-</style>
+<title>RadarSense</title>
+<!-- Group 2 vital-signs page (HLK-LD6003). Same look as index.html: it loads the same theme.css,
+     styles.css and i18n.js, and remembers the same theme / language choice. Its own bits are in
+     vitals.css and vitals.js, so nothing here changes index.html. -->
+<script>
+// Set the colour theme before the page paints (same as index.html), so it never flashes the wrong mode.
+(function(){var t=null;try{t=localStorage.getItem("radarsense-theme");}catch(e){}var q=/[?&]theme=(light|dark)/.exec(location.search);if(q)t=q[1];
+if(t!=="light"&&t!=="dark")t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t);})();
+window.onerror=function(m,s,l){var e=document.getElementById("bootError");if(e){e.hidden=false;e.lastChild.textContent=m+" ("+String(s).split("/").pop()+":"+l+")";}};
+</script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="vitals.css">
 </head>
 <body>
-<h1>Vital signs: HLK-LD6003</h1>
-<div id="status">…</div>
-<div class="grid">
-  <div class="card"><div class="label">Heart rate</div><div class="value"><span id="hr">—</span> <span class="small">bpm</span></div></div>
-  <div class="card"><div class="label">Breathing</div><div class="value"><span id="rr">—</span> <span class="small">/min</span></div></div>
-  <div class="card"><div class="label">Presence / activity</div><div class="value small" id="pa">—</div></div>
-  <div class="card"><div class="label">Distance</div><div class="value"><span id="dist">—</span> <span class="small">cm</span></div></div>
-  <div class="card"><div class="label">Signal</div><div class="value"><span id="sig">—</span> <span class="small">dB</span></div></div>
-  <div class="card"><div class="label">Alarm</div><div class="value small" id="alarm">—</div></div>
+<!-- Icons: Tabler Icons (MIT licence, https://tabler.io/icons). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></symbol>
+<symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 18l.01 0"/><path d="M9.172 15.172a4 4 0 0 1 5.656 0"/><path d="M6.343 12.343a7.963 7.963 0 0 1 3.864 -2.14m4.163 .155a7.965 7.965 0 0 1 3.287 2"/><path d="M3.515 9.515a12 12 0 0 1 3.544 -2.455m3.101 -.92a12 12 0 0 1 10.325 3.374"/><path d="M3 3l18 18"/></symbol>
+</svg>
+<!-- Every visible text carries a data-i18n key (web/i18n.js). Text here is only the Chinese fallback. -->
+<div id="bootError" class="boot-error" role="alert"><b lang="zh-CN">页面脚本没有加载成功，数据不会更新。请按 Ctrl+F5 刷新；如果还不行，检查后台窗口是否在运行。</b> <b lang="en">The page script did not load, so nothing here will update. Press Ctrl+F5; if that does not help, check that the backend window is running.</b><small></small></div>
+
+<header class="appbar">
+  <a class="brand" href="index.html">
+    <svg class="brand-mark" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5 3.4 6.9a12 12 0 0 1 13.2 0Z"/><path d="M6.6 12a6 6 0 0 1 6.8 0"/></svg>
+    <span class="brand-name">RadarSense</span>
+  </a>
+  <span class="appbar-sep" aria-hidden="true"></span>
+  <h1 class="room-name" data-i18n="vitals.room">生命体征 · HLK-LD6003</h1>
+  <nav class="appnav" data-i18n-aria="nav.label" aria-label="页面导航">
+    <a href="index.html" data-i18n="nav.monitor">实时监测</a>
+    <a href="vitals.html" class="is-current" aria-current="page" data-i18n="vitals.nav">生命体征</a>
+  </nav>
+  <div class="appbar-right">
+    <span id="connection" class="link-state is-wait" role="status"></span>
+    <span id="clock" class="clock"></span>
+    <button id="themeToggle" type="button" class="icon-btn" data-i18n-aria="theme.label" data-i18n-title="theme.label" aria-label="切换深色/浅色" title="切换深色/浅色">
+      <svg class="icon icon-moon"><use href="#i-moon"/></svg><svg class="icon icon-sun"><use href="#i-sun"/></svg>
+    </button>
+    <div class="switch lang-toggle" role="group" data-i18n-aria="lang.label" aria-label="语言">
+      <button id="langZh" type="button" class="active" aria-pressed="true" lang="zh-CN">中文</button>
+      <button id="langEn" type="button" aria-pressed="false" lang="en">EN</button>
+    </div>
+  </div>
+</header>
+
+<!-- Annunciator: the vital-signs radar's state in one sentence, most urgent first. -->
+<div id="roomStatus" class="banner is-wait" role="status" aria-live="polite">
+  <svg class="banner-icon ic-ok"><use href="#i-circle-check"/></svg>
+  <svg class="banner-icon ic-alert"><use href="#i-alert-triangle"/></svg>
+  <svg class="banner-icon ic-off"><use href="#i-wifi-off"/></svg>
+  <div class="banner-text"><b id="bannerTitle"></b><span id="bannerSub"></span></div>
 </div>
-<h3>Raw <code>state.vitals</code> from /api/state</h3>
-<pre id="raw"></pre>
-<script>
-const $ = id => document.getElementById(id), show = v => (v === null || v === undefined) ? '—' : v;
-async function poll() {
-  let v;
-  try { const r = await fetch('/api/state', {cache: 'no-store'}); v = (await r.json()).vitals || {status: 'off', error: 'vitals not enabled in config.json'}; }
-  catch (e) { v = {status: 'unreachable', error: 'backend not running'}; }
-  $('status').className = v.status;
-  $('status').textContent = 'Status: ' + v.status + (v.port ? ' on ' + v.port : '') + (v.error ? ' (' + v.error + ')' : '') + (v.age_seconds !== undefined ? ' · last reading ' + v.age_seconds + ' s ago' : '');
-  $('hr').textContent = show(v.heart_rate_bpm); $('rr').textContent = show(v.breath_rate_bpm);
-  $('pa').textContent = show(v.presence) + ' / ' + show(v.activity);
-  $('dist').textContent = show(v.distance_cm); $('sig').textContent = show(v.signal_db); $('alarm').textContent = show(v.alarm);
-  $('raw').textContent = JSON.stringify(v, null, 2);
-  setTimeout(poll, 1000);
-}
-poll();
-</script>
+
+<main class="console">
+  <div class="monitor">
+    <div class="main-col">
+      <section aria-labelledby="readTitle">
+        <div class="bar">
+          <h2 id="readTitle" class="label" data-i18n="vitals.readings">实时读数</h2>
+          <span id="sourceNote" class="bar-note"></span>
+        </div>
+        <div class="vitals-readout">
+          <div class="vital">
+            <h3 class="label" data-i18n="vitals.hr">心率</h3>
+            <div class="vital-value"><b id="hr" class="is-empty">—</b><span class="vital-unit" data-i18n="vitals.bpm">次/分</span></div>
+            <p id="hrAvg" class="vital-foot"></p>
+          </div>
+          <div class="vital">
+            <h3 class="label" data-i18n="vitals.rr">呼吸</h3>
+            <div class="vital-value"><b id="rr" class="is-empty">—</b><span class="vital-unit" data-i18n="vitals.rpm">次/分</span></div>
+            <p id="rrAvg" class="vital-foot"></p>
+          </div>
+        </div>
+        <p class="caption" data-i18n="vitals.readNote">60 GHz 雷达非接触测量，仅供参考，不是医疗设备。测量时请坐在雷达前方 0.5–1 米处并保持静止。</p>
+      </section>
+
+      <section aria-labelledby="trendTitle">
+        <div class="bar">
+          <h2 id="trendTitle" class="label" data-i18n="vitals.trend">趋势</h2>
+          <div class="switch" role="group" data-i18n-aria="vitals.rangeLabel" aria-label="时间范围">
+            <button id="range1" type="button" aria-pressed="false" data-range="1"></button>
+            <button id="range5" type="button" class="active" aria-pressed="true" data-range="5"></button>
+            <button id="range10" type="button" aria-pressed="false" data-range="10"></button>
+          </div>
+        </div>
+        <div class="trend-stage">
+          <canvas id="trendCanvas" role="img" data-i18n-aria="vitals.trendAria" aria-label="心率和呼吸的趋势图"></canvas>
+          <div id="trendTip" class="trend-tip" hidden></div>
+        </div>
+        <p class="caption" data-i18n="vitals.trendFoot">趋势只保存在这个浏览器标签页里，刷新后重新开始。完整记录在 logs/vitals_日期.csv。</p>
+      </section>
+    </div>
+
+    <aside class="people" aria-labelledby="personTitle">
+      <div class="bar"><h2 id="personTitle" class="label" data-i18n="vitals.person">被测者</h2></div>
+      <div class="vitals-block">
+        <dl class="kv">
+          <dt data-i18n="vitals.k.presence">有人</dt><dd id="presence">—</dd>
+          <dt data-i18n="vitals.k.activity">活动</dt><dd id="activity">—</dd>
+          <dt data-i18n="vitals.k.distance">距离</dt><dd id="distance">—</dd>
+          <dt data-i18n="vitals.k.signal">信号强度</dt><dd id="signal">—</dd>
+          <dt data-i18n="vitals.k.alarm">报警</dt><dd id="alarm">—</dd>
+          <dt data-i18n="vitals.k.sleep">睡眠状态</dt><dd id="sleep">—</dd>
+          <dt data-i18n="vitals.k.age">上次读数</dt><dd id="lastReading">—</dd>
+        </dl>
+      </div>
+      <div class="bar"><h2 class="label" data-i18n="vitals.device">设备</h2></div>
+      <div class="vitals-block">
+        <dl class="kv">
+          <dt data-i18n="vitals.k.model">型号</dt><dd id="model">—</dd>
+          <dt data-i18n="vitals.k.port">串口</dt><dd id="port">—</dd>
+          <dt data-i18n="vitals.k.firmware">固件</dt><dd id="firmware">—</dd>
+          <dt data-i18n="vitals.k.range">检测范围</dt><dd id="range">—</dd>
+          <dt data-i18n="vitals.k.id">设备 ID</dt><dd id="deviceId">—</dd>
+          <dt data-i18n="vitals.k.checksum">校验错误</dt><dd id="checksum">—</dd>
+          <dt data-i18n="vitals.k.csv">记录文件</dt><dd id="csv">—</dd>
+        </dl>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Diagnostics for whoever maintains the radar. -->
+  <footer class="system">
+    <span class="label" data-i18n="system.title">系统</span>
+    <span><span data-i18n="kpi.age">数据延迟</span> <b id="age">—</b></span>
+    <span id="diagnostics" role="status"></span>
+  </footer>
+</main>
+<script src="data.js"></script>
+<script src="i18n.js"></script>
+<script src="vitals.js"></script>
 </body>
 </html>
