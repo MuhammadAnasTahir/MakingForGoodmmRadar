@@ -32,10 +32,11 @@ def check_sensor_position(cfg_text, expected, tol=0.01):
 
 def main():
     c=json.loads((root/'config.json').read_text(encoding='utf-8-sig'))
-    for m in ['serial','numpy']:
+    common=Path(c['toolbox_root'])/'tools/visualizers/Applications_Visualizer/common/parseFrame.py' if c.get('toolbox_root') else None
+    # numpy is only used by the TI Toolbox parser; the bundled ti_parser.py needs pyserial only.
+    for m in ['serial']+(['numpy'] if common is not None and common.is_file() else []):
         if importlib.util.find_spec(m) is None:
             raise SystemExit('Missing '+m+'. Use this Python: '+sys.executable+' -m pip install -r requirements.txt')
-    common=Path(c['toolbox_root'])/'tools/visualizers/Applications_Visualizer/common/parseFrame.py' if c.get('toolbox_root') else None
     if common is None or not common.is_file(): print('TI Toolbox parser not found; using bundled ti_parser.py',flush=True)
     p=Path(c['cfg_path'])
     if not p.is_absolute(): p=root/p

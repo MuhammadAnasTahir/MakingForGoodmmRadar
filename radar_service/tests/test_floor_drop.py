@@ -67,21 +67,23 @@ class FloorDropTests(unittest.TestCase):
         landed = 8.6   # reaches 0.85 m about here
         self.assertLess(self.times['fall'] - landed, 3.5)
 
-    def test_slower_fall_up_to_3_s_alerts(self):
-        self.run_heights(profile([(8, STAND), (2.5, FLOOR), (10, FLOOR)]))
+    def test_fall_with_radar_height_lag_alerts(self):
+        # fall_02: height drops to about 1.0 m, hangs there 2.5 s (radar lag), then reaches the floor.
+        self.run_heights(profile([(8, STAND), (1.6, 1.05), (2.5, 1.0), (0.6, 0.5), (10, 0.4)]))
         self.assertEqual(self.alerts(), ['fall'])
 
-    def test_smooth_slow_lie_down_does_not_alert(self):
-        self.run_heights(profile([(8, STAND), (8, FLOOR), (15, FLOOR), (3, STAND)]))
+    def test_slow_lie_down_with_pause_does_not_alert(self):
+        # Intentional lie-down for the demo: kneel, pause about 5 s, then lie down.
+        self.run_heights(profile([(8, STAND), (1.5, 1.0), (5, 1.0), (1.5, FLOOR), (15, FLOOR), (3, STAND)]))
         self.assertEqual(self.alerts(), [])
         self.assertIn('lie_down_rejected', self.kinds())
 
     def test_kneel_then_lie_down_does_not_alert(self):
-        self.run_heights(profile([(8, STAND), (1.5, 1.0), (2, 1.0), (1.5, FLOOR), (15, FLOOR), (3, STAND)]))
+        self.run_heights(profile([(8, STAND), (1.5, 1.0), (4, 1.0), (2, FLOOR), (15, FLOOR), (3, STAND)]))
         self.assertEqual(self.alerts(), [])
 
     def test_staying_on_the_floor_after_slow_lie_down_gives_prolonged_low(self):
-        self.run_heights(profile([(8, STAND), (8, FLOOR), (35, FLOOR)]))
+        self.run_heights(profile([(8, STAND), (1.5, 1.0), (5, 1.0), (1.5, FLOOR), (35, FLOOR)]))
         self.assertEqual(self.alerts(), ['prolonged_low'])
 
     def test_sitting_on_chair_or_at_desk_gives_nothing(self):

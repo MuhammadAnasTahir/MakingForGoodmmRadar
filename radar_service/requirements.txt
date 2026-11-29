@@ -1,2 +1,2 @@
 pyserial==3.5
-numpy==1.19.4
+# numpy is only needed when config.json toolbox_root points at an installed TI Radar Toolbox parser

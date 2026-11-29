@@ -21,7 +21,7 @@
     "recovery_seconds": 1.5,
     "min_drop_m": 0.6,
     "max_low_height_m": 0.85,
-    "fall_max_duration_s": 3.0,
+    "fall_max_duration_s": 5.0,
     "fall_min_speed_mps": 0.5,
     "floor_alert_s": 30,
     "safe_zones": [],
@@ -44,7 +44,7 @@
     -2.0,
     2.0,
     0.3,
-    4.0
+    4.5
   ],
   "posture": {
     "lying_height_m": 0.85
