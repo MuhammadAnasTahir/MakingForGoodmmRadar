@@ -14,14 +14,14 @@
   "fall": {
     "window_seconds": 2.5,
     "height_ratio": 0.6,
-    "confirm_seconds": 2.5,
+    "confirm_seconds": 3.0,
     "cooldown_seconds": 5,
     "local_sound": true,
     "recovery_ratio": 0.85,
     "recovery_seconds": 1.5,
     "min_drop_m": 0.6,
     "max_low_height_m": 0.85,
-    "fall_max_duration_s": 5.0,
+    "fall_max_duration_s": 4.0,
     "fall_min_speed_mps": 0.5,
     "floor_alert_s": 30,
     "safe_zones": [],
@@ -35,7 +35,12 @@
     "rule": "floor_drop",
     "upright_height_m": 1.1,
     "handoff_radius_m": 2.0,
-    "handoff_seconds": 3.0
+    "handoff_seconds": 3.0,
+    "floor_confirm_m": 0.65,
+    "floor_confirm_window_s": 4.0,
+    "birth_grace_s": 2.0,
+    "max_valid_height_m": 2.05,
+    "min_standing_m": 1.3
   },
   "motion_filter": {
     "enabled": true
@@ -55,5 +60,11 @@
     "port": "COM8",
     "baud": 115200,
     "stale_seconds": 5
+  },
+  "stable_ids": {
+    "keep_s": 60.0,
+    "radius_m": 1.5,
+    "speed_mps": 0.7,
+    "max_radius_m": 3.0
   }
 }

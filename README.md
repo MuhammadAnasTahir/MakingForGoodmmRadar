@@ -180,29 +180,35 @@ The rule is `"rule": "floor_drop"` in `config.json → "fall"`. It uses the rada
 person, which reads about 1.5–1.8 m standing, 1.0–1.3 m sitting, and 0.05–0.6 m on the floor.
 
 A **FALL alarm** needs all of these:
-1. The person was **upright** (height ≥ `upright_height_m` = **1.1 m**) in the last 8 s.
+1. The person was **standing** in the last 8 s: their usual upright height is at least `min_standing_m` = **1.3 m**.
+   A person who was already sitting or kneeling cannot "fall" by this rule.
 2. From leaving their usual upright height to reaching the **floor** (≤ `max_low_height_m` = **0.85 m**)
-   took at most `fall_max_duration_s` = **5 s**.
-3. They are **still on the floor `confirm_seconds` = 2.5 s later**. The alarm comes about 3 s after landing.
+   took at most `fall_max_duration_s` = **4 s**. Time when the radar could not see the person is not counted.
+3. They are **still down `confirm_seconds` = 3 s later**, and while confirming their height is **really
+   on the floor**: median of the last 1.5 s ≤ `floor_confirm_m` = **0.65 m**. They must also have dropped
+   at least `min_drop_m` = **0.6 m** below their upright height. The alarm comes about 3–4 s after landing.
+   Crouching or kneeling at about 0.8 m is not a fall.
 4. They are not inside a `safe_zones` rectangle (e.g. a bed; empty by default).
 
 Other outcomes:
 
 | Situation | Result |
 |---|---|
-| Bending to pick something up (back up within 2.5 s) | grey "crouch" note, **no alarm** |
+| Bending to pick something up, crouching or kneeling (stays above about 0.65 m, or back up within 3 s) | grey "crouch" note, **no alarm** |
 | Lying down slowly (longer than 5 s, e.g. kneel, pause, lie) | grey "lying down (slow)" note, **no alarm** |
 | …and then staying on the floor `floor_alert_s` = 30 s | **"On the floor too long" alarm** |
 | Sitting on a chair or at a desk (stays above about 1.0 m) | nothing |
 | Someone who was never seen upright (e.g. background, already low) | nothing |
-| Radar loses the person during the fall, and a new ID appears within `handoff_radius_m` = 2 m within `handoff_seconds` = 3 s | the new ID **continues the old person's history**, and the blind time is not counted |
+| Radar replaces a person's track ID (it does this often) | **Stable person numbers:** a new radar track close to a person seen in the last **60 s** (`stable_ids` in `config.json`) gets that person's number, so pop-ups, cards and the fall rule keep one number per person |
+| A new radar track's first **2 s** (`birth_grace_s`) | ignored: the radar starts new tracks near the floor and they climb to the real height |
+| Height above `max_valid_height_m` = 2.05 m | ignored (reflections, or two people merged into one) |
 | After an alarm | no new alarm for that person until they have been upright for 1.5 s (`recovery_seconds`) and 5 s have passed (`cooldown_seconds`) |
 
 Detection area: `room_limit` = `[-2, 2, 0.3, 4.5]` (x from 2 m left to 2 m right, y from 0.3 m to 4.5 m
 forward). Anyone outside it is ignored, which hides people working at the sides of the lab.
 
 **Known limits** (say these honestly in the demo):
-- Lowering yourself smoothly to the floor in under about 10 s, without a pause, also counts as a
+- Lowering yourself smoothly to the floor in under about 8 s, without a pause, also counts as a
   fall. For the "lying down, no alarm" demo, **kneel, pause about 5 s, then lie down**.
 - The radar's height reading lags when someone moves quickly **away** from the radar. Fall
   **sideways or towards** the radar.
@@ -240,7 +246,7 @@ the radar.
 | 1 | Walk around | Walk slowly at 1–3 m for 30 s | 1 | One dot, same ID the whole time, "Walking/Standing" pop-ups, no alarm |
 | 2 | Sit on chair | Sit on the chair at 2 m, stay 10 s, stand up | 5 | "Sitting / bending", then "Standing", **no alarm** |
 | 3 | Bend and pick up | Pick something up off the floor, stand up | 5 | "Sitting / bending", then "Standing", maybe a grey crouch note, **no alarm** |
-| 4 | Mimic a fall | Stand on the mat edge, **drop onto the mat in 1–2 s** (knees → hip → side), falling **sideways**, stay down **10 s**, get up | 5 | Red double ring, then **"Fall detected" pop-up and siren about 3 s after landing**. Press Acknowledge. |
+| 4 | Mimic a fall | Stand on the mat edge, **drop onto the mat in 1–2 s** (knees → hip → side), falling **sideways**, stay down **10 s**, get up | 5 | Red double ring, then **"Fall detected" pop-up and siren about 3–4 s after landing**. Press Acknowledge. |
 | 5 | Fall, get up, walk away | Fall, stay down 5 s, get up and walk | 3 | **Exactly one** alarm per fall |
 | 6 | Lie down slowly and get up | Kneel, **pause 5 s**, lie down, stay 10 s, get up | 3 | "Lying down", grey "lying down (slow)" note, **no alarm** |
 | 7 | Lie down slowly and stay | Same, but stay down 40 s | 2 | **"On the floor too long" alarm at 30 s** |
@@ -266,8 +272,9 @@ It prints every alarm or rejected check the rule **would** raise, with the drop 
 how low the person got, and how long the radar lost them. It uses a temporary database, so it never
 touches the real alert history.
 
-Results for the three 26 Nov recordings with the current settings: **3 of 4 falls detected, 0 false
-alarms**. The missed one is the "height froze" case from section 7.
+Results for the three 26 Nov recordings with the current settings: **2 of 4 falls detected, 0 false
+alarms**. Missed: the "height froze" case from section 7, and a fall about 4 m away where the person read only
+1.2 m when standing (below `min_standing_m`). Keep the mat at 2–2.5 m.
 
 **Tuning loop:**
 1. Record a test.

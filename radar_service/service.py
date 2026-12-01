@@ -94,6 +94,11 @@ FALL_DEFAULTS = dict(
     upright_height_m=1.1,        # floor_drop: at least this tall = upright (standing or on a chair)
     handoff_radius_m=2.0,        # floor_drop: a new track this close to a just-lost one continues it
     handoff_seconds=3.0,         # floor_drop: ... if it appears within this many seconds
+    floor_confirm_m=0.65,        # floor_drop: median height while confirming must be at most this (really on the floor)
+    floor_confirm_window_s=4.0,  # floor_drop: give the radar this long after confirm_seconds to read the floor height
+    birth_grace_s=2.0,           # floor_drop: ignore a new track's first heights (the radar starts them near the floor)
+    max_valid_height_m=2.05,     # floor_drop: taller readings are reflections / merged people, ignored
+    min_standing_m=1.4,          # floor_drop: a fall must start from at least this upright height
 )
 ALERT_KINDS = ('fall', 'prolonged_low')
 MIN_REFERENCE_HISTORY_S = 1.0   # need this much history before trusting the reference height
@@ -369,6 +374,10 @@ class _FloorTrack:
         self.x = self.y = 0.0
         self.last_seen = 0.0
         self.recovery_since = None
+        self.h_up = 0.0
+        self.born = 0.0
+        self.last_valid = None
+        self.gaps = deque()           # (t0, t1) stretches with no usable height (radar lost the person)
 
 
 class FloorDropDetector(FallDetector):
@@ -394,6 +403,7 @@ class FloorDropDetector(FallDetector):
             tr = self.floor.get(tid)
             if tr is None:
                 tr = self._handoff(track, active, now) or _FloorTrack(c['median_frames'])
+                tr.born = now
                 self.floor[tid] = tr
             tr.x, tr.y, tr.last_seen = track['x_m'], track['y_m'], now
             self._step(track, tid, tr, now)
@@ -409,7 +419,6 @@ class FloorDropDetector(FallDetector):
         if best is None:
             return None
         tr = self.floor.pop(best)
-        tr.blind_s += now - tr.last_seen
         tr.raw.clear()
         if best in self.latched:
             self.latched[track['track_id']] = self.latched.pop(best)
@@ -424,6 +433,18 @@ class FloorDropDetector(FallDetector):
         track['fall_state'] = 'height_unavailable'
         if h is None or not math.isfinite(h) or h <= 0:
             return
+        age = track.get('radar_age_s')
+        if age is None:
+            age = now - tr.born
+        if age < c['birth_grace_s'] or h > c['max_valid_height_m']:
+            # New radar tracks start near the floor and climb; such readings are not a fall.
+            track['fall_state'] = 'suspected_fall' if tr.state == 'alerted' else 'tracking'
+            return
+        if tr.last_valid is not None and now - tr.last_valid > 0.5:
+            tr.gaps.append((tr.last_valid, now))
+        tr.last_valid = now
+        while tr.gaps and now - tr.gaps[0][1] > 40:
+            tr.gaps.popleft()
         tr.raw.append(h)
         hf = _median(tr.raw)
         tr.hist.append((now, hf))
@@ -455,7 +476,7 @@ class FloorDropDetector(FallDetector):
             if hf > low_m:
                 return
             tr.state, tr.low_since = 'low', now
-            if not ups:
+            if not ups or _percentile(ups, 0.8) < c['min_standing_m']:
                 tr.fast, tr.features = False, None     # never seen upright: no drop to judge
             else:
                 # Time the whole descent: from leaving the person's usual upright height to the floor.
@@ -464,10 +485,13 @@ class FloorDropDetector(FallDetector):
                 t_up = next((ts for ts, v in reversed(tr.hist) if v >= start_level), None)
                 if t_up is None:
                     t_up = next(ts for ts, v in reversed(tr.hist) if v >= up)
-                duration = max(0.0, now - t_up - tr.blind_s)
+                # Time the radar could not see the person does not count as falling time.
+                lost = sum(max(0.0, min(b, now) - max(a, t_up)) for a, b in tr.gaps)
+                duration = max(0.0, now - t_up - lost)
                 tr.fast = duration <= c['fall_max_duration_s']
                 tr.features = dict(drop_m=round(h_up - hf, 3), duration_s=round(duration, 2),
-                                   low_h_m=round(hf, 3), reference_m=round(h_up, 3), radar_lost_s=round(tr.blind_s, 1))
+                                   low_h_m=round(hf, 3), reference_m=round(h_up, 3), radar_lost_s=round(lost, 1))
+                tr.h_up = h_up
                 if not tr.fast:
                     self._store('lie_down_rejected', track, tid, dict(tr.features, reason='slow'))
 
@@ -489,8 +513,14 @@ class FloorDropDetector(FallDetector):
         if safe:
             return
         kind = None
-        if tr.fast and now - tr.low_since >= c['confirm_seconds']:
-            kind = 'fall'
+        elapsed = now - tr.low_since
+        if tr.fast and c['confirm_seconds'] <= elapsed <= c['confirm_seconds'] + c['floor_confirm_window_s']:
+            # Really on the floor (not crouching or kneeling) and a big enough drop from upright.
+            recent = [v for ts, v in tr.hist if ts >= now - 1.5]
+            floor_h = _median(recent)
+            if floor_h <= c['floor_confirm_m'] and tr.h_up - floor_h >= c['min_drop_m']:
+                kind = 'fall'
+                tr.features = dict(tr.features, low_h_m=round(floor_h, 3), drop_m=round(tr.h_up - floor_h, 3))
         elif tr.up_seen and now - tr.low_since >= c['floor_alert_s']:
             kind = 'prolonged_low'
         if kind is None or now < self.cooldown.get(tid, 0):
@@ -665,6 +695,56 @@ class PostureTracker:
             track['walk_speed_mps'] = round(speed, 2)
 
 
+class StableIds:
+    """Keep one person number while the radar replaces its own track IDs.
+
+    The radar often drops a person's track and starts a new one with a new ID nearby. A new radar
+    track that appears close to a person lost in the last keep_s seconds gets that person's number.
+    Sets track_id (stable), radar_id (the radar's own ID) and radar_age_s (age of the radar track).
+    """
+    def __init__(self, keep_s=60.0, radius_m=1.5, speed_mps=0.7, max_radius_m=3.0):
+        self.keep_s, self.radius_m, self.speed_mps, self.max_radius_m = keep_s, radius_m, speed_mps, max_radius_m
+        self.radar_to_person = {}    # radar id -> person id
+        self.radar_seen = {}         # radar id -> (first seen, last seen)
+        self.people = {}             # person id -> dict(x, y, last_seen)
+        self.next_id = 1
+
+    def update(self, tracks, now):
+        for rid in [r for r, (_, last) in self.radar_seen.items() if now - last > 2.0]:
+            self.radar_seen.pop(rid, None)
+            self.radar_to_person.pop(rid, None)
+        for pid in [p for p, v in self.people.items() if now - v['last_seen'] > self.keep_s]:
+            del self.people[pid]
+        taken = {self.radar_to_person[t['track_id']] for t in tracks if t['track_id'] in self.radar_to_person}
+        for track in sorted(tracks, key=lambda t: t['track_id'] not in self.radar_to_person):
+            rid = track['track_id']
+            first, _ = self.radar_seen.get(rid, (now, now))
+            self.radar_seen[rid] = (first, now)
+            pid = self.radar_to_person.get(rid)
+            if pid is None:
+                pid = self._match(track, taken, now)
+                self.radar_to_person[rid] = pid
+            taken.add(pid)
+            self.people[pid] = dict(x=track['x_m'], y=track['y_m'], last_seen=now)
+            track.update(track_id=pid, radar_id=rid, radar_age_s=round(now - first, 2))
+        return tracks
+
+    def _match(self, track, taken, now):
+        best, best_d = None, None
+        for pid, v in self.people.items():
+            if pid in taken:
+                continue
+            gap = now - v['last_seen']
+            d = math.hypot(track['x_m'] - v['x'], track['y_m'] - v['y'])
+            if d <= min(self.radius_m + self.speed_mps * gap, self.max_radius_m) and (best_d is None or d < best_d):
+                best, best_d = pid, d
+        if best is None:
+            best, self.next_id = self.next_id, self.next_id + 1
+        else:
+            logging.info('Radar track %s continues person %s (%.1f m away)', track['track_id'], best, best_d)
+        return best
+
+
 def limit_room(tracks, box):
     """Drop tracks outside the fixed room limit (removes ghost targets far from the radar)."""
     if not box:
@@ -725,7 +805,7 @@ def record_frame(tracks, extra):
         t = round(time.time() - RECORDING['started'], 3)
         keep = ('track_id', 'x_m', 'y_m', 'z_m', 'vx_mps', 'vy_mps', 'vz_mps', 'height_max_m', 'height_filtered_m',
                 'reference_m', 'fall_state', 'low_seconds', 'posture', 'posture_reference_m', 'walk_speed_mps',
-                'height_pts_m', 'points_near')
+                'height_pts_m', 'points_near', 'radar_id', 'radar_age_s')
         rows = [{k: tr[k] for k in keep if k in tr} for tr in tracks]
         RECORDING['handle'].write(json.dumps(dict(type='frame', t=t, tracks=rows, **extra)) + '\n')
         RECORDING['frames'] += 1
@@ -803,6 +883,7 @@ def radar_worker(config, parse_frame):
         detector = (FloorDropDetector if config['fall'].get('rule') == 'floor_drop' else FallDetector)(config['fall'])
         classifier = MotionClassifier()
         posture = PostureTracker(config.get('posture'))
+        ids = StableIds(**config.get('stable_ids', {}))
         try:
             with LOCK:
                 STATE.update(status='configuring', tracks=[], points=[], last_frame_at=None, error=None)
@@ -837,6 +918,7 @@ def radar_worker(config, parse_frame):
                         with FILTER_LOCK:
                             settings = dict(FILTERS)
                         tracks = filter_tracks(limit_room(tracks, config.get('room_limit')), settings)
+                        tracks = ids.update(tracks, time.monotonic())
                         region_count = len(tracks)
                         now = time.monotonic()
                         tracks = classifier.update(tracks, now) if config.get('motion_filter', {}).get('enabled', True) else tracks

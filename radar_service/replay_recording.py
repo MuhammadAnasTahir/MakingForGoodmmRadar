@@ -23,6 +23,7 @@ def replay(path, fall_config):
         seen, now = [], [0.0]
         store = detector._store
         detector._store = lambda kind, track, tid, f: (seen.append((now[0], kind, tid, dict(f or {}))), store(kind, track, tid, f))
+        ids = service.StableIds()
         for r in frames:
             now[0] = r['t']
             tracks = [dict(t, vx_mps=t.get('vx_mps', 0), vy_mps=t.get('vy_mps', 0), vz_mps=t.get('vz_mps', 0),
@@ -30,7 +31,10 @@ def replay(path, fall_config):
             for t in tracks:
                 for key in ('fall_state', 'reference_m', 'height_filtered_m', 'low_seconds', 'fall_check'):
                     t.pop(key, None)
-            detector.update(tracks, r['t'])
+            for t in tracks:
+                t['track_id'] = t.pop('radar_id', t['track_id'])
+                t.pop('radar_age_s', None)
+            detector.update(ids.update(tracks, r['t']), r['t'])
     print('%s: %d frames, %.0f s' % (Path(path).name, len(frames), frames[-1]['t'] if frames else 0))
     for t, kind, tid, d in seen:
         print('   %-18s track %-3s at %6.1f s  drop %s m in %s s, low %s m, radar lost %s s' % (
