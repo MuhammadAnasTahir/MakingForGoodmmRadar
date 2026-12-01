@@ -923,7 +923,8 @@ def radar_worker(config, parse_frame):
                         now = time.monotonic()
                         tracks = classifier.update(tracks, now) if config.get('motion_filter', {}).get('enabled', True) else tracks
                         point_heights(tracks, frame.get('pointCloud', []), config.get('expected_sensor_position') or [0, 0, 0])
-                        detector.update(tracks, now)
+                        if config['fall'].get('enabled', True):
+                            detector.update(tracks, now)
                         posture.update(tracks, now, detector.latched)
                         record_frame(tracks, dict(frame=int(frame.get('frameNum', 0)), raw_count=raw_count))
                         points, point_count = prepare_points(frame)
