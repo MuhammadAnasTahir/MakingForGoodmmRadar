@@ -53,7 +53,8 @@
     4.5
   ],
   "posture": {
-    "lying_height_m": 0.85
+    "lying_height_m": 0.85,
+    "lying_enabled": false
   },
   "vitals": {
     "enabled": true,

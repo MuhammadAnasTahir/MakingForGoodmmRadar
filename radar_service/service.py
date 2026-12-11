@@ -630,6 +630,7 @@ POSTURE_DEFAULTS = dict(
     min_history_s=2.0,       # need this much history before judging sitting vs. standing
     upright_ratio=0.8,       # at least this share of the reference -> standing / walking
     lying_height_m=0.75,     # at most this height (m) -> lying / on the floor
+    lying_enabled=True,      # false: people low down are shown as sitting (no "lying" label)
     walk_speed_mps=0.35,     # moved at least this fast over the last second -> walking
     hold_s=0.6,              # a new posture must hold this long before it is shown
     walk_hold_s=1.0,         # standing <-> walking must hold this long (avoids flicker)
@@ -673,7 +674,7 @@ class PostureTracker:
                 raw = 'fallen'
             elif not valid or ref is None:
                 raw = st['shown'] or ('walking' if speed >= c['walk_speed_mps'] else 'standing')
-            elif h <= c['lying_height_m']:
+            elif h <= c['lying_height_m'] and c['lying_enabled']:
                 raw = 'lying'
             elif h < c['upright_ratio'] * ref:
                 raw = 'sitting'
@@ -942,7 +943,27 @@ def radar_worker(config, parse_frame):
             STOP.wait(5)
 
 
+ALLOWED_ORIGINS = {'https://muhammadanastahir.github.io'}   # web page on GitHub Pages; config "allowed_origins" adds more
+
+
 class Handler(BaseHTTPRequestHandler):
+    def end_headers(self):
+        # Let the GitHub Pages copy of the page read this backend (and only that site, not any page).
+        origin = self.headers.get('Origin')
+        if origin in ALLOWED_ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+            self.send_header('Access-Control-Allow-Private-Network', 'true')
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204 if self.headers.get('Origin') in ALLOWED_ORIGINS else 403)
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Radar-Action')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     def send_json(self, value, status=200):
         payload = json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8')
         self.send_response(status)
@@ -1087,7 +1108,8 @@ def main():
         FILTERS.update(validate_filters(json.loads((ROOT / 'filters.json').read_text(encoding='utf-8-sig'))))
     config['fall'] = load_fall_config(config.get('fall', {}))
     VITALS_CFG.update(config.get('vitals') or {})
-    PUBLIC_INFO.update(fall=config['fall'],motion_filter_enabled=config.get('motion_filter', {}).get('enabled', True), device='IWR6843AOP', vital_signs_available=bool(VITALS_CFG.get('enabled')), posture_classification_available=True, postures=list(POSTURES), room_limit=config.get('room_limit'))
+    ALLOWED_ORIGINS.update(config.get('allowed_origins') or [])
+    PUBLIC_INFO.update(fall=config['fall'],motion_filter_enabled=config.get('motion_filter', {}).get('enabled', True), device='IWR6843AOP', vital_signs_available=bool(VITALS_CFG.get('enabled')), posture_classification_available=True, postures=[p for p in POSTURES if config.get('posture', {}).get('lying_enabled', True) or p not in ('lying', 'fallen')], room_limit=config.get('room_limit'))
     if VITALS_CFG.get('enabled'):
         PUBLIC_INFO['vitals_device'] = VITALS_CFG.get('model', 'HLK-LD6003')
     if config['cli_port'] == config['data_port']:
